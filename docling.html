@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docling study | XP Robotics</title>
+<meta name="description" content="What we learnt from studying Docling: architecture, data flow, chunking and fit for our RAG system.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f8f9;
+    --panel: #ffffff;
+    --ink: #17232b;
+    --soft: #52636e;
+    --line: #d5dde2;
+    --accent: #0b6b74;
+    --accent-bg: #e0f0f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10181d;
+      --panel: #18232a;
+      --ink: #e6edf0;
+      --soft: #a0b0b9;
+      --line: #2d3c45;
+      --accent: #6cc5cd;
+      --accent-bg: #17373b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 24px 72px; }
+  h1 { font-size: clamp(2rem, 5vw, 2.75rem); line-height: 1.15; letter-spacing: -0.02em; margin: 28px 0 16px; }
+  h2 { font-size: 1.4rem; line-height: 1.3; margin: 56px 0 12px; }
+  h3 { font-size: 1rem; margin: 0 0 4px; }
+  p { margin: 0 0 16px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: ui-monospace, "Cascadia Mono", "Ubuntu Mono", Menlo, monospace; font-size: 0.92em; }
+  .lead { font-size: 1.15rem; color: var(--soft); }
+  .updated { color: var(--soft); font-size: 0.95rem; }
+
+  /* Architecture diagram */
+  .arch { margin: 24px 0 12px; }
+  .node { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; color: var(--soft); font-size: 0.95rem; line-height: 1.5; }
+  .node strong { display: block; color: var(--ink); font-size: 1rem; }
+  .node.key { background: var(--accent-bg); border-color: var(--accent); }
+  .node.key, .node.key strong { color: var(--ink); }
+  .node.outside { background: none; border-style: dashed; }
+  .down { text-align: center; color: var(--accent); font-size: 1.15rem; line-height: 1; padding: 8px 0; }
+  .routes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+  .stages { list-style: none; counter-reset: s; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .stages li { counter-increment: s; display: grid; grid-template-columns: 28px 190px 1fr; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .stages li::before { content: counter(s); color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stages strong { font-weight: 650; }
+  .stages span { color: var(--soft); }
+
+  .steps { padding-left: 24px; margin: 0 0 24px; }
+  .steps li { padding-left: 6px; margin-bottom: 8px; max-width: 66ch; }
+  .steps li::marker { color: var(--accent); font-weight: 700; }
+
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .compare p { margin: 0; }
+  .compare .chunk { font-family: ui-monospace, "Cascadia Mono", "Ubuntu Mono", Menlo, monospace; font-size: 0.9rem; color: var(--ink); margin-top: 6px; }
+
+  dl { margin: 16px 0 0; border-top: 1px solid var(--line); }
+  dl div { display: grid; grid-template-columns: 210px 1fr; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  dt { font-weight: 650; }
+  dd { margin: 0; color: var(--soft); }
+  dd b { color: var(--ink); font-weight: 650; }
+
+  .verdict { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; }
+  .verdict p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 760px) {
+    main { padding-top: 28px; }
+    .routes, .compare { grid-template-columns: 1fr; }
+    .stages li { grid-template-columns: 24px 1fr; gap: 2px 10px; }
+    .stages span { grid-column: 2; }
+    dl div { grid-template-columns: 1fr; gap: 2px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <a href="index.html">All studies</a>
+  <h1>Docling</h1>
+  <p class="lead">Docling reads messy files, such as PDFs, scans, Office documents and images, and turns them into clean chunks that a RAG system can search.</p>
+  <p class="updated">Study 1 of 4, 31 December 2026. Source: <a href="https://github.com/docling-project/docling">docling-project/docling</a> (MIT license)</p>
+
+  <h2>Architecture</h2>
+  <p>The document converter checks the file type and picks a route. Every route ends in the same format, so the later steps do not need to know what kind of file came in.</p>
+  <div class="arch">
+    <div class="node"><strong>Files</strong>PDF, scans, images, Word, Excel, PowerPoint, HTML and more</div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="node"><strong>Document converter</strong>Picks the right reader and route for each file type</div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="routes">
+      <div class="node"><strong>Simple route</strong>For Office files and HTML. The file already marks its headings and tables.</div>
+      <div class="node"><strong>PDF route</strong>For PDFs and images. AI models work out what is on each page.</div>
+    </div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="node key"><strong>DoclingDocument</strong>One standard format holding the text, tables, pictures, headings and page positions</div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="node"><strong>HybridChunker</strong>Cuts the document into chunks along its structure</div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="node outside"><strong>The rest of the RAG system (not Docling)</strong>Embed, store, retrieve and answer</div>
+  </div>
+
+  <h2>How a PDF moves through it</h2>
+  <p>A PDF mostly stores where text sits on a page, not what is a heading or a table. Reading straight across a two-column page would mix the columns and break the tables. These stages prevent that.</p>
+  <ol class="stages">
+    <li><strong>Preprocess</strong><span>Prepares each page</span></li>
+    <li><strong>Layout</strong><span>Finds titles, paragraphs, tables and pictures</span></li>
+    <li><strong>OCR</strong><span>Reads the text in scanned images</span></li>
+    <li><strong>Layout clean-up</strong><span>Tidies the detected regions</span></li>
+    <li><strong>Tables</strong><span>Works out the rows and columns</span></li>
+    <li><strong>Assemble</strong><span>Joins the pieces of each page</span></li>
+    <li><strong>Reading order</strong><span>Puts everything in the order a person would read it, with its headings</span></li>
+  </ol>
+
+  <h2>How it chunks</h2>
+  <ol class="steps">
+    <li>Split by structure: a paragraph, list or table becomes a chunk.</li>
+    <li>If a chunk is too big for the embedding model, split it.</li>
+    <li>If neighbouring chunks are too small, merge them, but only under the same heading.</li>
+  </ol>
+  <p>This is better than cutting every 500 words, because a chunk stays on one topic and is not cut at a random place. The chunker can also add the headings back to each chunk, and it repeats the column names when a long table is split.</p>
+  <div class="compare">
+    <div class="node"><strong>Without the heading</strong><p class="chunk">It is 24 days per year.</p></div>
+    <div class="node key"><strong>With the heading</strong><p class="chunk">Leave Policy<br>Paid Leave<br>It is 24 days per year.</p></div>
+  </div>
+
+  <h2>Our five questions</h2>
+  <dl>
+    <div><dt>Document ingestion</dt><dd><b>Main strength.</b> Reads many file types into one format, then chunks them.</dd></div>
+    <div><dt>Hybrid retrieval</dt><dd><b>Not included.</b> Docling prepares the chunks but does not search them.</dd></div>
+    <div><dt>Multimodal RAG</dt><dd><b>Yes, partly switched off.</b> Tables and OCR are on by default. Picture descriptions, and turning charts into tables, must be turned on.</dd></div>
+    <div><dt>Access control</dt><dd><b>None found in the code.</b> An API key can protect a Docling server, but not decide who may read which document.</dd></div>
+    <div><dt>On-premise deployment</dt><dd><b>Strong.</b> Runs locally with remote services off by default. Once its AI models are downloaded, it can work without internet.</dd></div>
+  </dl>
+
+  <h2>Would we use it?</h2>
+  <div class="verdict">
+    <p><strong>Yes, for reading and chunking documents.</strong> Its chunking follows the structure of the document, it handles difficult PDFs, and everything can stay on our own machines.</p>
+    <p>It covers only the first part of RAG. Embedding, storage, search and access control must come from somewhere else, which is what the next studies look at.</p>
+  </div>
+</main>
+</body>
+</html>
